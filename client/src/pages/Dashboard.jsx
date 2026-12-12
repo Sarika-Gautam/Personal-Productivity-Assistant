@@ -1,652 +1,494 @@
+
 import { useEffect, useState } from 'react'
-import {
-  getTasks,
-  getNotes,
-  getStudySessions,
-} from '../api'
+import { Link } from 'react-router-dom'
+import { getTasks, getNotes, getStudySessions } from '../api'
+
+// Date in local YYYY-MM-DD format
+const dateKey = (date) => {
+  const d = new Date(date)
+  const year = d.getFullYear()
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
+const formatDate = (date) => {
+  if (!date) return ''
+
+  return new Date(date).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+  })
+}
+
+// Same date logic as the Tasks page
+const taskDay = (task) =>
+  task.dueDate?.slice(0, 10) || dateKey(task.createdAt)
 
 function Dashboard() {
-  const [tasks, setTasks] = useState([])
-  const [notes, setNotes] = useState([])
-  const [studySessions, setStudySessions] = useState([])
-
-  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState(null)
   const [error, setError] = useState('')
 
+  // Load dashboard data
   useEffect(() => {
+    let active = true
+
     const loadDashboard = async () => {
       try {
-        setLoading(true)
         setError('')
 
-        const [taskData, noteData, studyData] =
-          await Promise.all([
-            getTasks(),
-            getNotes(),
-            getStudySessions(),
-          ])
+        const [tasks, notes, sessions] = await Promise.all([
+          getTasks(),
+          getNotes(),
+          getStudySessions(),
+        ])
 
-        setTasks(taskData || [])
-        setNotes(noteData || [])
-        setStudySessions(studyData || [])
+        if (active) {
+          setData({ tasks, notes, sessions })
+        }
       } catch (err) {
-        console.error(err)
-        setError(
-          err.message || 'Unable to load dashboard.'
-        )
-      } finally {
-        setLoading(false)
+        if (active) {
+          setError(err.message || 'Unable to load dashboard')
+        }
       }
     }
 
     loadDashboard()
+
+    // Refresh when user returns to the dashboard
+    const refresh = () => {
+      if (document.visibilityState === 'visible') {
+        loadDashboard()
+      }
+    }
+
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+
+    return () => {
+      active = false
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [])
 
-  const totalTasks = tasks.length
-
-  const completedTasks = tasks.filter(
-    task => task.completed
-  ).length
-
-  const pendingTasks =
-    totalTasks - completedTasks
-
-  const completionPercentage =
-    totalTasks === 0
-      ? 0
-      : Math.round(
-          (completedTasks / totalTasks) * 100
-        )
-
-  const totalStudySeconds =
-    studySessions.reduce(
-      (total, session) =>
-        total + Number(session.duration || 0),
-      0
-    )
-
-  const totalStudyHours = (
-    totalStudySeconds / 3600
-  ).toFixed(1)
-
-  if (loading) {
+  if (error && !data) {
     return (
-      <main className="saas-dashboard">
-        <div className="dashboard-loader">
-          <div className="loader-circle"></div>
-          <p>Loading your workspace...</p>
+      <main className="page">
+        <div className="error-message">{error}</div>
+      </main>
+    )
+  }
+
+  if (!data) {
+    return (
+      <main className="page">
+        <div className="dashboard-loading">
+          Loading your dashboard...
         </div>
       </main>
     )
   }
 
+  const { tasks, notes, sessions } = data
+
+  // Overall task statistics
+  const completedTasks = tasks.filter((task) => task.completed).length
+  const pendingTasks = tasks.length - completedTasks
+
+  const completion = tasks.length
+    ? Math.round((completedTasks / tasks.length) * 100)
+    : 0
+
+  // Today's tasks
+  const today = dateKey(new Date())
+
+  const todayTasks = tasks.filter((task) => taskDay(task) === today)
+  const todayCompleted = todayTasks.filter((task) => task.completed).length
+  const todayPending = todayTasks.length - todayCompleted
+
+  const todayProgress = todayTasks.length
+    ? Math.round((todayCompleted / todayTasks.length) * 100)
+    : 0
+
+  // Study time
+  const totalMinutes = sessions.reduce(
+    (total, session) => total + (Number(session.duration) || 0),
+    0
+  ) / 60
+
+  const studyHours = (totalMinutes / 60).toFixed(1)
+
+  // Last 7 days study activity
+  const weeklyActivity = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date()
+    date.setHours(0, 0, 0, 0)
+    date.setDate(date.getDate() - (6 - index))
+
+    const key = dateKey(date)
+
+    const minutes = sessions
+      .filter((session) => {
+        return session.createdAt && dateKey(session.createdAt) === key
+      })
+      .reduce(
+        (total, session) => total + (Number(session.duration) || 0),
+        0
+      ) / 60
+
+    return {
+      key,
+      day: date.toLocaleDateString('en-IN', { weekday: 'short' }),
+      minutes: Math.round(minutes),
+    }
+  })
+
+  const weeklyMinutes = weeklyActivity.reduce(
+    (total, day) => total + day.minutes,
+    0
+  )
+
+  const maxMinutes = Math.max(
+    ...weeklyActivity.map((day) => day.minutes),
+    60
+  )
+
+  // Statistics cards
+  const stats = [
+    {
+      label: 'Total Tasks',
+      value: tasks.length,
+      icon: '▤',
+      color: 'purple',
+      detail: `${pendingTasks} pending`,
+    },
+    {
+      label: 'Completed Tasks',
+      value: completedTasks,
+      icon: '✓',
+      color: 'green',
+      detail: `${completion}% completion rate`,
+    },
+    {
+      label: 'My Notes',
+      value: notes.length,
+      icon: '▧',
+      color: 'orange',
+      detail: 'Saved notes',
+    },
+    {
+      label: 'Study Hours',
+      value: studyHours,
+      icon: '◷',
+      color: 'blue',
+      detail: 'Total focused time',
+    },
+  ]
+
+  // Recent activity
+  const recentTasks = [...tasks]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, 5)
+
+  const recentNotes = [...notes]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, 5)
+
+  const recentSessions = [...sessions]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, 5)
+
   return (
-    <main className="saas-dashboard">
+    <main className="page dashboard-page">
 
-      {/* ================= HEADER ================= */}
-
-      <section className="dashboard-hero">
-
+      {/* Welcome */}
+      <section className="dashboard-welcome">
         <div>
-          <span className="dashboard-eyebrow">
-            PERSONAL WORKSPACE
-          </span>
-
-          <h1>
-            Good to see you 👋
-          </h1>
-
-          <p>
-            Stay consistent and keep moving
-            towards your placement goals.
-          </p>
+          <span className="welcome-label">YOUR PERSONAL WORKSPACE</span>
+          <h1>Welcome back!</h1>
+          <p>Stay focused, keep learning and make today productive.</p>
         </div>
 
-        <div className="dashboard-date">
+        <div className="welcome-date">
           <span>Today</span>
           <strong>
-            {new Date().toLocaleDateString(
-              'en-IN',
-              {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-              }
-            )}
+            {new Date().toLocaleDateString('en-IN', {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            })}
           </strong>
         </div>
-
       </section>
 
-
-      {/* ================= ERROR ================= */}
-
-      {error && (
-        <div className="dashboard-error">
-          {error}
-        </div>
-      )}
-
-
-      {/* ================= STATS ================= */}
-
-      <section className="saas-stats">
-
-        <div className="saas-stat-card">
-
-          <div className="stat-top">
-            <span>Total Tasks</span>
-
-            <div className="stat-icon">
-              ✓
+      {/* Statistics */}
+      <section className="dashboard-stats">
+        {stats.map((stat) => (
+          <article className="dashboard-stat-card" key={stat.label}>
+            <div className={`stat-icon ${stat.color}`}>
+              {stat.icon}
             </div>
-          </div>
 
-          <strong>{totalTasks}</strong>
-
-          <p>
-            Tasks in your workspace
-          </p>
-
-        </div>
-
-
-        <div className="saas-stat-card">
-
-          <div className="stat-top">
-            <span>Completed</span>
-
-            <div className="stat-icon">
-              ✓
-            </div>
-          </div>
-
-          <strong>{completedTasks}</strong>
-
-          <p>
-            Tasks completed
-          </p>
-
-        </div>
-
-
-        <div className="saas-stat-card">
-
-          <div className="stat-top">
-            <span>Pending</span>
-
-            <div className="stat-icon">
-              ○
-            </div>
-          </div>
-
-          <strong>{pendingTasks}</strong>
-
-          <p>
-            Tasks remaining
-          </p>
-
-        </div>
-
-
-        <div className="saas-stat-card">
-
-          <div className="stat-top">
-            <span>Study Time</span>
-
-            <div className="stat-icon">
-              ◷
-            </div>
-          </div>
-
-          <strong>{totalStudyHours}h</strong>
-
-          <p>
-            Total tracked time
-          </p>
-
-        </div>
-
+            <p>{stat.label}</p>
+            <h2>{stat.value}</h2>
+            <span>{stat.detail}</span>
+          </article>
+        ))}
       </section>
 
-
-      {/* ================= MAIN GRID ================= */}
-
+      {/* Main dashboard */}
       <section className="dashboard-main-grid">
 
-
-        {/* ===== PROGRESS ===== */}
-
-        <div className="saas-card progress-card">
-
+        {/* Overall progress */}
+        <article className="dashboard-card progress-card">
           <div className="card-heading">
-
             <div>
-              <span className="card-label">
-                OVERVIEW
-              </span>
-
-              <h2>
-                Preparation progress
-              </h2>
-
-              <p>
-                Your current task completion rate.
-              </p>
+              <span className="card-eyebrow">YOUR PERFORMANCE</span>
+              <h3>Task Progress</h3>
             </div>
-
-            <div className="progress-number">
-              {completionPercentage}%
-            </div>
-
+            <span className="progress-icon">↗</span>
           </div>
 
+          <div className="progress-summary">
+            <strong>{completion}%</strong>
+            <span>Overall completion</span>
+          </div>
 
-          <div className="large-progress">
-
+          <div className="dashboard-progress-track">
             <div
-              className="large-progress-fill"
-              style={{
-                width: `${completionPercentage}%`,
-              }}
+              className="dashboard-progress-fill"
+              style={{ width: `${completion}%` }}
             />
-
           </div>
-
 
           <div className="progress-footer">
-            <span>
-              {completedTasks} of {totalTasks} tasks
-              completed
-            </span>
-
-            <span>
-              {pendingTasks} remaining
-            </span>
+            <span>{completedTasks} completed</span>
+            <span>{pendingTasks} remaining</span>
           </div>
 
-        </div>
+          <Link to="/tasks" className="text-link">
+            View all tasks →
+          </Link>
+        </article>
 
+        {/* Quick access */}
+        <article className="dashboard-card quick-card">
+          <span className="card-eyebrow">QUICK ACCESS</span>
+          <h3>Continue your work</h3>
+          <p>Pick up where you left off.</p>
 
-        {/* ===== QUICK ACTIONS ===== */}
-
-        <div className="saas-card quick-actions-card">
-
-          <div className="card-heading">
-
-            <div>
-              <span className="card-label">
-                SHORTCUTS
+          <div className="quick-links">
+            <Link to="/tasks" className="quick-link">
+              <span className="quick-link-icon purple">▤</span>
+              <span>
+                <strong>Manage Tasks</strong>
+                <small>Plan your day</small>
               </span>
+              <span className="quick-arrow">→</span>
+            </Link>
 
-              <h2>
-                Quick actions
-              </h2>
-            </div>
+            <Link to="/study" className="quick-link">
+              <span className="quick-link-icon blue">◷</span>
+              <span>
+                <strong>Start Studying</strong>
+                <small>Focus on your goals</small>
+              </span>
+              <span className="quick-arrow">→</span>
+            </Link>
 
+            <Link to="/notes" className="quick-link">
+              <span className="quick-link-icon orange">▧</span>
+              <span>
+                <strong>Open Notes</strong>
+                <small>Review your learning</small>
+              </span>
+              <span className="quick-arrow">→</span>
+            </Link>
           </div>
-
-
-          <div className="quick-actions">
-
-            <a href="/tasks">
-              <span className="action-symbol">
-                +
-              </span>
-
-              <div>
-                <strong>
-                  Manage tasks
-                </strong>
-
-                <small>
-                  Add or update tasks
-                </small>
-              </div>
-
-              <span className="action-arrow">
-                →
-              </span>
-            </a>
-
-
-            <a href="/notes">
-              <span className="action-symbol">
-                +
-              </span>
-
-              <div>
-                <strong>
-                  Create note
-                </strong>
-
-                <small>
-                  Save important knowledge
-                </small>
-              </div>
-
-              <span className="action-arrow">
-                →
-              </span>
-            </a>
-
-
-            <a href="/study">
-              <span className="action-symbol">
-                ▶
-              </span>
-
-              <div>
-                <strong>
-                  Start studying
-                </strong>
-
-                <small>
-                  Track your study session
-                </small>
-              </div>
-
-              <span className="action-arrow">
-                →
-              </span>
-            </a>
-
-          </div>
-
-        </div>
-
+        </article>
       </section>
 
+      {/* New productivity section */}
+      <section className="dashboard-insights-grid">
 
-      {/* ================= ACTIVITY GRID ================= */}
-
-      <section className="dashboard-bottom-grid">
-
-
-        {/* ===== TASKS ===== */}
-
-        <div className="saas-card">
-
+        {/* Weekly study chart */}
+        <article className="dashboard-card weekly-card">
           <div className="card-heading">
-
             <div>
-              <span className="card-label">
-                ACTIVITY
-              </span>
-
-              <h2>
-                Recent tasks
-              </h2>
+              <span className="card-eyebrow">LAST 7 DAYS</span>
+              <h3>Weekly Study Activity</h3>
             </div>
-
-            <a
-              href="/tasks"
-              className="view-link"
-            >
-              View all →
-            </a>
-
+            <span className="weekly-icon">◷</span>
           </div>
 
-
-          {tasks.length === 0 ? (
-
-            <div className="saas-empty">
-              <strong>
-                No tasks yet
-              </strong>
-
-              <span>
-                Start by creating your first
-                preparation task.
-              </span>
-            </div>
-
-          ) : (
-
-            <div className="saas-list">
-
-              {tasks
-                .slice(-5)
-                .reverse()
-                .map(task => (
-
-                  <div
-                    className="saas-list-item"
-                    key={task._id}
-                  >
-
-                    <div className="list-left">
-
-                      <span
-                        className={
-                          task.completed
-                            ? 'task-check completed'
-                            : 'task-check'
-                        }
-                      >
-                        {task.completed
-                          ? '✓'
-                          : ''}
-                      </span>
-
-                      <strong>
-                        {task.title}
-                      </strong>
-
-                    </div>
-
-
-                    <span
-                      className={
-                        task.completed
-                          ? 'pill completed-pill'
-                          : 'pill pending-pill'
-                      }
-                    >
-                      {task.completed
-                        ? 'Completed'
-                        : 'Pending'}
-                    </span>
-
-                  </div>
-
-                ))}
-
-            </div>
-
-          )}
-
-        </div>
-
-
-        {/* ===== NOTES ===== */}
-
-        <div className="saas-card">
-
-          <div className="card-heading">
-
-            <div>
-              <span className="card-label">
-                KNOWLEDGE
-              </span>
-
-              <h2>
-                Recent notes
-              </h2>
-            </div>
-
-            <a
-              href="/notes"
-              className="view-link"
-            >
-              View all →
-            </a>
-
+          <div className="weekly-total">
+            <strong>{(weeklyMinutes / 60).toFixed(1)} hrs</strong>
+            <span>Total study time this week</span>
           </div>
 
-
-          {notes.length === 0 ? (
-
-            <div className="saas-empty">
-
-              <strong>
-                No notes yet
-              </strong>
-
-              <span>
-                Save your important study
-                knowledge here.
-              </span>
-
-            </div>
-
-          ) : (
-
-            <div className="saas-list">
-
-              {notes
-                .slice(-5)
-                .reverse()
-                .map(note => (
-
+          <div className="weekly-chart">
+            {weeklyActivity.map((day) => (
+              <div className="weekly-chart-column" key={day.key}>
+                <div className="weekly-bar-area">
                   <div
-                    className="saas-list-item"
-                    key={note._id}
-                  >
+                    className={`weekly-bar ${day.minutes > 0 ? 'has-activity' : ''}`}
+                    style={{
+                      height: `${day.minutes > 0
+                        ? Math.max((day.minutes / maxMinutes) * 100, 5)
+                        : 0}%`
+                    }}
+                    title={`${day.minutes} minutes`}
+                  />
+                </div>
 
-                    <div className="list-left">
+                <span className="weekly-day">{day.day}</span>
+                <small>{day.minutes}m</small>
+              </div>
+            ))}
+          </div>
 
-                      <span className="note-symbol">
-                        N
-                      </span>
+          <Link to="/study" className="text-link">
+            View study timer →
+          </Link>
+        </article>
 
-                      <strong>
-                        {note.title}
-                      </strong>
+        {/* Today's productivity */}
+        <article className="dashboard-card today-card">
+          <div className="card-heading">
+            <div>
+              <span className="card-eyebrow">DAILY OVERVIEW</span>
+              <h3>Today's Tasks</h3>
+            </div>
+            <span className="today-icon">✓</span>
+          </div>
 
-                    </div>
-
-                    <span className="note-arrow">
-                      →
-                    </span>
-
-                  </div>
-
-                ))}
-
+          <div className="today-progress">
+            <div className="today-progress-number">
+              <strong>{todayCompleted}/{todayTasks.length}</strong>
+              <span>Tasks completed</span>
             </div>
 
-          )}
+            <strong className="today-percent">{todayProgress}%</strong>
+          </div>
 
-        </div>
+          <div className="dashboard-progress-track">
+            <div
+              className="dashboard-progress-fill"
+              style={{ width: `${todayProgress}%` }}
+            />
+          </div>
 
-      </section>
+          <div className="today-task-stats">
+            <div>
+              <span className="today-dot completed-dot" />
+              <strong>{todayCompleted}</strong>
+              <small>Completed</small>
+            </div>
 
+            <div>
+              <span className="today-dot pending-dot" />
+              <strong>{todayPending}</strong>
+              <small>Pending</small>
+            </div>
+          </div>
 
-      {/* ================= STUDY SUMMARY ================= */}
-
-      <section className="saas-card study-summary">
-
-        <div className="card-heading">
-
-          <div>
-
-            <span className="card-label">
-              STUDY ACTIVITY
-            </span>
-
-            <h2>
-              Recent study sessions
-            </h2>
-
-            <p>
-              Keep an eye on your learning consistency.
+          {todayTasks.length === 0 && (
+            <p className="today-empty">
+              No tasks scheduled for today. Enjoy your free time or plan ahead!
             </p>
+          )}
 
-          </div>
-
-          <a
-            href="/study"
-            className="view-link"
-          >
-            Open timer →
-          </a>
-
-        </div>
-
-
-        {studySessions.length === 0 ? (
-
-          <div className="saas-empty">
-
-            <strong>
-              No study sessions yet
-            </strong>
-
-            <span>
-              Start the timer to begin tracking
-              your preparation.
-            </span>
-
-          </div>
-
-        ) : (
-
-          <div className="study-session-list">
-
-            {studySessions
-              .slice(-5)
-              .reverse()
-              .map((session, index) => {
-
-                const minutes = Math.floor(
-                  Number(
-                    session.duration || 0
-                  ) / 60
-                )
-
-                return (
-
-                  <div
-                    className="study-session"
-                    key={
-                      session._id || index
-                    }
-                  >
-
-                    <div className="session-icon">
-                      ◷
-                    </div>
-
-                    <div className="session-info">
-
-                      <strong>
-                        {session.topic ||
-                          'Study Session'}
-                      </strong>
-
-                      <span>
-                        Study session
-                      </span>
-
-                    </div>
-
-                    <strong className="session-duration">
-                      {minutes} min
-                    </strong>
-
-                  </div>
-
-                )
-              })}
-
-          </div>
-
-        )}
+          <Link to="/tasks" className="text-link">
+            Manage today's tasks →
+          </Link>
+        </article>
 
       </section>
 
+      {/* Recent activity */}
+      <section className="dashboard-recent-grid">
+
+        <article className="dashboard-card recent-card">
+          <div className="card-heading">
+            <h3>Recent Tasks</h3>
+            <Link to="/tasks" className="text-link">View all →</Link>
+          </div>
+
+          {recentTasks.length === 0 ? (
+            <p className="empty-state">No tasks added yet.</p>
+          ) : (
+            recentTasks.map((task) => (
+              <div className="recent-item" key={task._id}>
+                <span className={`recent-status ${task.completed ? 'done' : ''}`}>
+                  {task.completed ? '✓' : ''}
+                </span>
+
+                <div className="recent-item-content">
+                  <strong className={task.completed ? 'completed-text' : ''}>
+                    {task.title}
+                  </strong>
+                  <small>
+                    {task.dueDate
+                      ? `Due ${formatDate(task.dueDate)}`
+                      : 'No due date'}
+                  </small>
+                </div>
+
+                <span className={`priority priority-${task.priority || 'Medium'}`}>
+                  {task.priority || 'Medium'}
+                </span>
+              </div>
+            ))
+          )}
+        </article>
+
+        <article className="dashboard-card recent-card">
+          <div className="card-heading">
+            <h3>Recent Notes</h3>
+            <Link to="/notes" className="text-link">View all →</Link>
+          </div>
+
+          {recentNotes.length === 0 ? (
+            <p className="empty-state">No notes created yet.</p>
+          ) : (
+            recentNotes.map((note) => (
+              <div className="recent-item note-item" key={note._id}>
+                <span className="recent-note-icon">▧</span>
+                <div className="recent-item-content">
+                  <strong>{note.title}</strong>
+                  <small>{formatDate(note.createdAt)}</small>
+                </div>
+              </div>
+            ))
+          )}
+        </article>
+
+        <article className="dashboard-card recent-card">
+          <div className="card-heading">
+            <h3>Recent Study Sessions</h3>
+            <Link to="/study" className="text-link">View all →</Link>
+          </div>
+
+          {recentSessions.length === 0 ? (
+            <p className="empty-state">No study sessions yet.</p>
+          ) : (
+            recentSessions.map((session) => (
+              <div className="recent-item note-item" key={session._id}>
+                <span className="recent-study-icon">◷</span>
+                <div className="recent-item-content">
+                  <strong>{session.topic}</strong>
+                  <small>{formatDate(session.createdAt)}</small>
+                </div>
+                <span className="session-duration">
+                  {Math.round(session.duration / 60)} min
+                </span>
+              </div>
+            ))
+          )}
+        </article>
+
+      </section>
     </main>
   )
 }

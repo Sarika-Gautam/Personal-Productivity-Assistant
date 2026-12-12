@@ -1,452 +1,320 @@
-import { useEffect, useState } from 'react'
 
-import {
-  getNotes,
-  createNote,
-  updateNote,
-  deleteNote,
-} from '../api'
+import { useEffect, useMemo, useState } from 'react'
+import { getNotes, createNote, updateNote, deleteNote } from '../api'
 
+const empty = { title: '', content: '' }
 
 function Notes() {
-
-  const [title, setTitle] = useState('')
-  const [content, setContent] = useState('')
-
   const [notes, setNotes] = useState([])
-
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
+  const [form, setForm] = useState(empty)
   const [editingId, setEditingId] = useState(null)
-  const [editTitle, setEditTitle] = useState('')
-  const [editContent, setEditContent] = useState('')
+  const [search, setSearch] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
 
-
-  // =========================
-  // GET NOTES
-  // =========================
+  const load = async () => {
+    try {
+      const data = await getNotes()
+      setNotes(data)
+      setError('')
+    } catch (err) {
+      setError(err.message || 'Unable to load notes')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-
-    const fetchNotes = async () => {
-
-      try {
-
-        setLoading(true)
-        setError('')
-
-        const data = await getNotes()
-
-        setNotes(data)
-
-      } catch (error) {
-
-        console.error(
-          'Error fetching notes:',
-          error
-        )
-
-        setError(
-          error.message ||
-          'Unable to load notes.'
-        )
-
-      } finally {
-
-        setLoading(false)
-
-      }
-
-    }
-
-    fetchNotes()
-
+    load()
   }, [])
 
+  const change = (e) => {
+    setForm({
+      ...form,
+      [e.target.name]: e.target.value,
+    })
+  }
 
-  // =========================
-  // CREATE NOTE
-  // =========================
+  const reset = () => {
+    setForm(empty)
+    setEditingId(null)
+  }
 
-  const handleSubmit = async (e) => {
-
+  const save = async (e) => {
     e.preventDefault()
 
-    if (
-      !title.trim() ||
-      !content.trim()
-    ) {
-      return
-    }
+    if (!form.title.trim() || !form.content.trim()) return
 
     try {
-
+      setSaving(true)
       setError('')
 
-      const data = await createNote({
-        title: title.trim(),
-        content: content.trim(),
-      })
+      const noteData = {
+        title: form.title.trim(),
+        content: form.content.trim(),
+      }
 
-      setNotes((prevNotes) => [
-        data.note,
-        ...prevNotes,
-      ])
+      if (editingId) {
+        await updateNote(editingId, noteData)
+      } else {
+        await createNote(noteData)
+      }
 
-      setTitle('')
-      setContent('')
-
-    } catch (error) {
-
-      console.error(
-        'Error creating note:',
-        error
-      )
-
-      setError(
-        error.message ||
-        'Failed to create note.'
-      )
-
+      reset()
+      await load()
+    } catch (err) {
+      setError(err.message || 'Unable to save note')
+    } finally {
+      setSaving(false)
     }
-
   }
 
-
-  // =========================
-  // START EDIT
-  // =========================
-
-  const handleEdit = (note) => {
-
+  const edit = (note) => {
     setEditingId(note._id)
+    setForm({
+      title: note.title,
+      content: note.content,
+    })
 
-    setEditTitle(note.title)
-
-    setEditContent(note.content)
-
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const remove = async (id) => {
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this note?'
+    )
 
-  // =========================
-  // CANCEL EDIT
-  // =========================
-
-  const cancelEdit = () => {
-
-    setEditingId(null)
-
-    setEditTitle('')
-
-    setEditContent('')
-
-  }
-
-
-  // =========================
-  // UPDATE NOTE
-  // =========================
-
-  const handleUpdate = async (id) => {
-
-    if (
-      !editTitle.trim() ||
-      !editContent.trim()
-    ) {
-      return
-    }
+    if (!confirmed) return
 
     try {
-
       setError('')
-
-      const data = await updateNote(
-        id,
-        {
-          title: editTitle.trim(),
-          content: editContent.trim(),
-        }
-      )
-
-      setNotes((prevNotes) =>
-        prevNotes.map((note) =>
-          note._id === id
-            ? data.note
-            : note
-        )
-      )
-
-      cancelEdit()
-
-    } catch (error) {
-
-      console.error(
-        'Error updating note:',
-        error
-      )
-
-      setError(
-        error.message ||
-        'Failed to update note.'
-      )
-
-    }
-
-  }
-
-
-  // =========================
-  // DELETE NOTE
-  // =========================
-
-  const handleDelete = async (id) => {
-
-    try {
-
-      setError('')
-
       await deleteNote(id)
 
-      setNotes((prevNotes) =>
-        prevNotes.filter(
-          (note) => note._id !== id
-        )
-      )
+      if (editingId === id) reset()
 
-    } catch (error) {
-
-      console.error(
-        'Error deleting note:',
-        error
-      )
-
-      setError(
-        error.message ||
-        'Failed to delete note.'
-      )
-
+      await load()
+    } catch (err) {
+      setError(err.message || 'Unable to delete note')
     }
-
   }
 
+  const filteredNotes = useMemo(() => {
+    const query = search.toLowerCase().trim()
+
+    if (!query) return notes
+
+    return notes.filter((note) =>
+      `${note.title} ${note.content}`.toLowerCase().includes(query)
+    )
+  }, [notes, search])
+
+  const formatDate = (date) => {
+    if (!date) return 'Recently added'
+
+    return new Date(date).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+  }
 
   return (
+    <main className="page notes-page">
 
-    <main className="notes-page">
+      {/* Header */}
 
-      {/* HEADER */}
-
-      <div className="page-header">
-
+      <section className="notes-header">
         <div>
-
+          <span className="welcome-label">YOUR PERSONAL WORKSPACE</span>
           <h1>My Notes</h1>
-
-          <p>
-            Save important notes for your
-            placement preparation.
-          </p>
-
+          <p>Capture your ideas, save important information and stay organized.</p>
         </div>
 
-      </div>
-
-
-      {/* ERROR */}
+        <div className="notes-count-card">
+          <span className="notes-count-icon">✎</span>
+          <div>
+            <strong>{notes.length}</strong>
+            <small>Total notes</small>
+          </div>
+        </div>
+      </section>
 
       {error && (
-
-        <div className="error-message">
-          {error}
-        </div>
-
+        <div className="error-message">{error}</div>
       )}
 
+      {/* Editor */}
 
-      {/* ADD NOTE */}
+      <section className="dashboard-card notes-editor">
 
-      <form
-        className="note-form"
-        onSubmit={handleSubmit}
-      >
+        <div className="card-heading">
+          <div>
+            <span className="card-eyebrow">
+              {editingId ? 'UPDATE YOUR IDEA' : 'QUICK CAPTURE'}
+            </span>
 
-        <input
-          type="text"
-          placeholder="Note title"
-          value={title}
-          onChange={(e) =>
-            setTitle(e.target.value)
-          }
-        />
-
-
-        <textarea
-          placeholder="Write your note..."
-          value={content}
-          onChange={(e) =>
-            setContent(e.target.value)
-          }
-          rows="5"
-        />
-
-
-        <button type="submit">
-          Add Note
-        </button>
-
-      </form>
-
-
-      {/* NOTES */}
-
-      <div className="notes-list">
-
-        {loading ? (
-
-          <div className="empty-state">
-
-            <p>
-              Loading notes...
-            </p>
-
+            <h3>{editingId ? 'Edit Note' : 'Create a New Note'}</h3>
           </div>
 
-        ) : notes.length === 0 ? (
+          {editingId && (
+            <span className="editing-label">Editing</span>
+          )}
+        </div>
 
-          <div className="empty-state">
+        <form className="notes-form" onSubmit={save}>
+          <input
+            name="title"
+            value={form.title}
+            onChange={change}
+            placeholder="Give your note a title..."
+            maxLength={100}
+            required
+          />
+
+          <textarea
+            name="content"
+            value={form.content}
+            onChange={change}
+            rows="5"
+            placeholder="Start writing your thoughts here..."
+            required
+          />
+
+          <div className="notes-form-footer">
+            <span>
+              {form.content.length} characters
+            </span>
+
+            <div className="row">
+              {editingId && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={reset}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+              )}
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={saving}
+              >
+                {saving
+                  ? 'Saving...'
+                  : editingId
+                    ? 'Save Changes'
+                    : '+ Create Note'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      {/* Notes collection */}
+
+      <section className="notes-collection">
+
+        <div className="notes-toolbar">
+          <div>
+            <span className="card-eyebrow">YOUR COLLECTION</span>
+            <h2>All Notes <span>{notes.length}</span></h2>
+          </div>
+
+          <div className="notes-search">
+            <span>⌕</span>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search your notes..."
+              aria-label="Search notes"
+            />
+
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+              >
+                ×
+              </button>
+            )}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="notes-empty-state">
+            <p>Loading your notes...</p>
+          </div>
+        ) : filteredNotes.length === 0 ? (
+          <div className="notes-empty-state">
+            <span>✎</span>
 
             <h3>
-              No notes yet
+              {search ? 'No matching notes' : 'Your notebook is empty'}
             </h3>
 
             <p>
-              Add your first note to get
-              started.
+              {search
+                ? 'Try searching with another keyword.'
+                : 'Create your first note and keep your ideas in one place.'}
             </p>
-
           </div>
-
         ) : (
+          <div className="notes-grid">
+            {filteredNotes.map((note, index) => (
+              <article
+                className={`note-card note-card-${index % 4}`}
+                key={note._id}
+              >
+                <div className="note-card-top">
+                  <span className="note-card-icon">✎</span>
 
-          notes.map((note) => (
-
-            <div
-              className="note-card"
-              key={note._id}
-            >
-
-              {editingId === note._id ? (
-
-                /* EDIT MODE */
-
-                <div className="note-edit-form">
-
-                  <input
-                    type="text"
-                    value={editTitle}
-                    onChange={(e) =>
-                      setEditTitle(
-                        e.target.value
-                      )
-                    }
-                  />
-
-                  <textarea
-                    rows="5"
-                    value={editContent}
-                    onChange={(e) =>
-                      setEditContent(
-                        e.target.value
-                      )
-                    }
-                  />
-
-                  <div className="note-actions">
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleUpdate(
-                          note._id
-                        )
-                      }
-                    >
-                      Save
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={cancelEdit}
-                    >
-                      Cancel
-                    </button>
-
-                  </div>
-
+                  <span className="note-date">
+                    {formatDate(note.updatedAt || note.createdAt)}
+                  </span>
                 </div>
 
-              ) : (
+                <h3>{note.title}</h3>
 
-                /* VIEW MODE */
+                <p className="note-card-content">
+                  {note.content}
+                </p>
 
-                <>
+                <div className="note-card-footer">
+                  <button
+                    type="button"
+                    className="note-edit-btn"
+                    onClick={() => edit(note)}
+                  >
+                    <span>✎</span> Edit
+                  </button>
 
-                  <div className="note-content">
-
-                    <h3>
-                      {note.title}
-                    </h3>
-
-                    <p>
-                      {note.content}
-                    </p>
-
-                  </div>
-
-
-                  <div className="note-actions">
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleEdit(note)
-                      }
-                    >
-                      Edit
-                    </button>
-
-                    <button
-                      type="button"
-                      className="delete-button"
-                      onClick={() =>
-                        handleDelete(
-                          note._id
-                        )
-                      }
-                    >
-                      Delete
-                    </button>
-
-                  </div>
-
-                </>
-
-              )}
-
-            </div>
-
-          ))
-
+                  <button
+                    type="button"
+                    className="note-delete-btn"
+                    onClick={() => remove(note._id)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
         )}
 
-      </div>
+        {!loading && search && filteredNotes.length > 0 && (
+          <p className="notes-result-count">
+            Showing {filteredNotes.length} of {notes.length} notes
+          </p>
+        )}
 
+      </section>
     </main>
-
   )
-
 }
-
 
 export default Notes

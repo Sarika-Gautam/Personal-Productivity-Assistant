@@ -1,25 +1,9 @@
-const express = require('express')
-const router = express.Router()
+const router = require('express').Router()
+const auth = require('../middleware/authMiddleware')
+const c = require('../controllers/studyController')
 
-const authMiddleware = require('../middleware/authMiddleware')
-
-const {
-  getStudySessions,
-  createStudySession,
-} = require('../controllers/studyController')
-
-
-router.get(
-  '/',
-  authMiddleware,
-  getStudySessions
-)
-
-router.post(
-  '/',
-  authMiddleware,
-  createStudySession
-)
-
+router.use(auth)
+router.get('/', c.getStudySessions)
+router.post('/', c.createStudySession)
 
 module.exports = router

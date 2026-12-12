@@ -1,39 +1,11 @@
-const express = require('express')
-const router = express.Router()
+const router = require('express').Router()
+const auth = require('../middleware/authMiddleware')
+const c = require('../controllers/taskController')
 
-const authMiddleware = require('../middleware/authMiddleware')
-const {
-  getTasks,
-  createTask,
-  updateTask,
-  deleteTask,
-} = require('../controllers/taskController')
-
-
-// All task routes require login
-
-router.get(
-  '/',
-  authMiddleware,
-  getTasks
-)
-
-router.post(
-  '/',
-  authMiddleware,
-  createTask
-)
-
-router.put(
-  '/:id',
-  authMiddleware,
-  updateTask
-)
-
-router.delete(
-  '/:id',
-  authMiddleware,
-  deleteTask
-)
+router.use(auth)
+router.get('/', c.getTasks)
+router.post('/', c.createTask)
+router.put('/:id', c.updateTask)
+router.delete('/:id', c.deleteTask)
 
 module.exports = router

@@ -1,333 +1,162 @@
+
 import { useEffect, useState } from 'react'
-import {
-  getProfile,
-  updateProfile,
-} from '../api'
+import { getProfile, updateProfile } from '../api'
 
 function Profile() {
-  const [profile, setProfile] = useState(null)
-
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-
+  const [form, setForm] = useState({ name: '', email: '' })
+  const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
-
-
-  // ================================
-  // LOAD PROFILE
-  // ================================
-
   useEffect(() => {
-
     const loadProfile = async () => {
-
       try {
-
-        setLoading(true)
-        setError('')
-
-        const data = await getProfile()
-
-        setProfile(data.user)
-
-        setName(data.user.name || '')
-        setEmail(data.user.email || '')
-
+        const { user } = await getProfile()
+        setForm({
+          name: user.name || '',
+          email: user.email || ''
+        })
       } catch (error) {
-
-        console.error(
-          'Profile error:',
-          error
-        )
-
-        setError(
-          error.message ||
-          'Unable to load profile.'
-        )
-
+        setMessage(error.message || 'Unable to load profile')
       } finally {
-
         setLoading(false)
-
       }
-
     }
 
     loadProfile()
-
   }, [])
 
+  const change = (e) => {
+    setForm({ ...form, [e.target.name]: e.target.value })
+    setMessage('')
+  }
 
-  // ================================
-  // UPDATE PROFILE
-  // ================================
-
-  const handleSubmit = async (e) => {
-
+  const save = async (e) => {
     e.preventDefault()
 
-    setMessage('')
-    setError('')
-
-    if (!name.trim()) {
-
-      setError(
-        'Name cannot be empty.'
-      )
-
-      return
-    }
-
-
     try {
-
       setSaving(true)
+      setMessage('')
 
-      const data =
-        await updateProfile({
-          name: name.trim(),
-          email: email.trim(),
-        })
+      await updateProfile(form)
 
-
-      setProfile(data.user)
-
-      setName(data.user.name)
-      setEmail(data.user.email)
-
-      setMessage(
-        'Profile updated successfully!'
-      )
-
+      setMessage('Profile updated successfully!')
     } catch (error) {
-
-      console.error(
-        'Update profile error:',
-        error
-      )
-
-      setError(
-        error.message ||
-        'Unable to update profile.'
-      )
-
+      setMessage(error.message || 'Unable to update profile')
     } finally {
-
       setSaving(false)
-
     }
-
   }
 
-
-  // ================================
-  // LOADING
-  // ================================
+  const initials = form.name
+    ? form.name.trim().charAt(0).toUpperCase()
+    : 'U'
 
   if (loading) {
-
     return (
-
-      <main className="profile-page">
-
-        <div className="page-header">
-
-          <div>
-
-            <h1>
-              My Profile
-            </h1>
-
-            <p>
-              Manage your account information.
-            </p>
-
-          </div>
-
+      <main className="page profile-page">
+        <div className="profile-loading">
+          Loading your profile...
         </div>
-
-
-        <div className="profile-card">
-
-          <p>
-            Loading profile...
-          </p>
-
-        </div>
-
       </main>
-
     )
-
   }
-
-
-  // ================================
-  // ERROR
-  // ================================
-
-  if (!profile) {
-
-    return (
-
-      <main className="profile-page">
-
-        <div className="error-message">
-          {error ||
-            'Unable to load profile.'}
-        </div>
-
-      </main>
-
-    )
-
-  }
-
-
-  // ================================
-  // UI
-  // ================================
 
   return (
+    <main className="page profile-page">
 
-    <main className="profile-page">
-
-      {/* HEADER */}
-
-      <div className="page-header">
-
+      <div className="profile-header">
         <div>
-
-          <h1>
-            My Profile
-          </h1>
-
-          <p>
-            Manage your account information.
-          </p>
-
+          <span className="profile-eyebrow">ACCOUNT SETTINGS</span>
+          <h1>My Profile</h1>
+          <p>Manage your personal information and account details.</p>
         </div>
-
       </div>
 
+      <div className="profile-layout">
 
-      {/* MESSAGES */}
-
-      {message && (
-
-        <div className="success-message">
-          {message}
-        </div>
-
-      )}
-
-
-      {error && (
-
-        <div className="error-message">
-          {error}
-        </div>
-
-      )}
-
-
-      {/* PROFILE */}
-
-      <section className="profile-card">
-
-        {/* PROFILE HEADER */}
-
-        <div className="profile-header">
+        <section className="profile-overview panel">
 
           <div className="profile-avatar">
-
-            {profile.name
-              ?.charAt(0)
-              .toUpperCase()}
-
+            {initials}
           </div>
 
+          <h2>{form.name || 'Your Name'}</h2>
+          <p className="profile-email">{form.email}</p>
 
-          <div>
+          <div className="profile-divider"></div>
 
-            <h2>
-              {profile.name}
-            </h2>
-
-            <p>
-              {profile.email}
-            </p>
-
+          <div className="profile-info">
+            <span className="profile-info-icon">✦</span>
+            <div>
+              <strong>PrepTrack Member</strong>
+              <p>Your personal productivity space</p>
+            </div>
           </div>
 
-        </div>
+        </section>
 
+        <section className="profile-form-card panel">
 
-        {/* FORM */}
-
-        <form
-          className="profile-form"
-          onSubmit={handleSubmit}
-        >
-
-          <div className="form-group">
-
-            <label>
-              Full Name
-            </label>
-
-            <input
-              type="text"
-              value={name}
-              onChange={(e) =>
-                setName(e.target.value)
-              }
-              placeholder="Enter your name"
-            />
-
+          <div className="profile-form-heading">
+            <div>
+              <h2>Personal Information</h2>
+              <p>Update the information associated with your account.</p>
+            </div>
+            <span className="profile-edit-icon">✎</span>
           </div>
 
+          <form onSubmit={save} className="profile-form">
 
-          <div className="form-group">
+            <div className="profile-field">
+              <label htmlFor="profile-name">Full Name</label>
+              <input
+                id="profile-name"
+                name="name"
+                type="text"
+                placeholder="Enter your name"
+                value={form.name}
+                onChange={change}
+                required
+              />
+            </div>
 
-            <label>
-              Email
-            </label>
+            <div className="profile-field">
+              <label htmlFor="profile-email">Email Address</label>
+              <input
+                id="profile-email"
+                name="email"
+                type="email"
+                placeholder="Enter your email"
+                value={form.email}
+                onChange={change}
+                required
+              />
+            </div>
 
-            <input
-              type="email"
-              value={email}
-              onChange={(e) =>
-                setEmail(e.target.value)
-              }
-              placeholder="Enter your email"
-            />
+            {message && (
+              <div className={`profile-message ${
+                message.includes('successfully') ? 'success' : 'error'
+              }`}>
+                {message}
+              </div>
+            )}
 
-          </div>
+            <div className="profile-actions">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={saving}
+              >
+                {saving ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
 
+          </form>
+        </section>
 
-          <button
-            type="submit"
-            className="profile-save-btn"
-            disabled={saving}
-          >
-
-            {saving
-              ? 'Saving...'
-              : 'Save Changes'}
-
-          </button>
-
-        </form>
-
-      </section>
-
+      </div>
     </main>
-
   )
 }
 

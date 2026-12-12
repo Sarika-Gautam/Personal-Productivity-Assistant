@@ -1,39 +1,11 @@
-const express = require('express')
-const router = express.Router()
+const router = require('express').Router()
+const auth = require('../middleware/authMiddleware')
+const c = require('../controllers/noteController')
 
-const authMiddleware = require('../middleware/authMiddleware')
-
-const {
-  getNotes,
-  createNote,
-  updateNote,
-  deleteNote,
-} = require('../controllers/noteController')
-
-
-router.get(
-  '/',
-  authMiddleware,
-  getNotes
-)
-
-router.post(
-  '/',
-  authMiddleware,
-  createNote
-)
-
-router.put(
-  '/:id',
-  authMiddleware,
-  updateNote
-)
-
-router.delete(
-  '/:id',
-  authMiddleware,
-  deleteNote
-)
-
+router.use(auth)
+router.get('/', c.getNotes)
+router.post('/', c.createNote)
+router.put('/:id', c.updateNote)
+router.delete('/:id', c.deleteNote)
 
 module.exports = router

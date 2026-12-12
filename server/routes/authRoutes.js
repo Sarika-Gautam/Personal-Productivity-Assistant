@@ -1,48 +1,10 @@
-const express = require('express')
+const router = require('express').Router()
+const auth = require('../middleware/authMiddleware')
+const c = require('../controllers/authController')
 
-const {
-  registerUser,
-  loginUser,
-  getProfile,
-  updateProfile,
-} = require('../controllers/authController')
-
-const authMiddleware = require('../middleware/authMiddleware')
-
-
-const router = express.Router()
-
-
-// ================================
-// PUBLIC
-// ================================
-
-router.post(
-  '/register',
-  registerUser
-)
-
-router.post(
-  '/login',
-  loginUser
-)
-
-
-// ================================
-// PROTECTED
-// ================================
-
-router.get(
-  '/profile',
-  authMiddleware,
-  getProfile
-)
-
-router.put(
-  '/profile',
-  authMiddleware,
-  updateProfile
-)
-
+router.post('/register', c.registerUser)
+router.post('/login', c.loginUser)
+router.get('/profile', auth, c.getProfile)
+router.put('/profile', auth, c.updateProfile)
 
 module.exports = router

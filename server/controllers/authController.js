@@ -2,360 +2,91 @@ const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 const User = require('../models/User')
 
+const generateToken = (userId) =>
+  jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: '7d' })
 
-// ========================================
-// GENERATE TOKEN
-// ========================================
+// Never send the password back to the browser
+const publicUser = (user) => ({ id: user._id, name: user.name, email: user.email })
 
-const generateToken = (userId) => {
-  return jwt.sign(
-    { userId },
-    process.env.JWT_SECRET,
-    {
-      expiresIn: '7d',
-    }
-  )
+const fail = (res, error, message) => {
+  console.error(error)
+  res.status(500).json({ message })
 }
-
-
-// ========================================
-// REGISTER
-// ========================================
 
 const registerUser = async (req, res) => {
-
   try {
-
-    const {
-      name,
-      email,
-      password,
-    } = req.body
-
-
+    const { name, email, password } = req.body
     if (!name || !email || !password) {
-
-      return res.status(400).json({
-        message:
-          'Name, email and password are required.',
-      })
-
+      return res.status(400).json({ message: 'Name, email and password are required.' })
+    }
+    if (await User.findOne({ email })) {
+      return res.status(400).json({ message: 'User already exists.' })
     }
 
-
-    const existingUser =
-      await User.findOne({ email })
-
-    if (existingUser) {
-
-      return res.status(400).json({
-        message:
-          'User already exists.',
-      })
-
-    }
-
-
-    const hashedPassword =
-      await bcrypt.hash(password, 10)
-
-
-    const user = await User.create({
-
-      name,
-
-      email,
-
-      password: hashedPassword,
-
-    })
-
-
-    const token =
-      generateToken(user._id)
-
+    const hashedPassword = await bcrypt.hash(password, 10)
+    const user = await User.create({ name, email, password: hashedPassword })
 
     res.status(201).json({
-
-      message:
-        'Registration successful.',
-
-      token,
-
-      user: {
-
-        id: user._id,
-
-        name: user.name,
-
-        email: user.email,
-
-      },
-
+      message: 'Registration successful.',
+      token: generateToken(user._id),
+      user: publicUser(user),
     })
-
   } catch (error) {
-
-    console.error(
-      'Register error:',
-      error
-    )
-
-    res.status(500).json({
-      message:
-        'Server error during registration.',
-    })
-
+    fail(res, error, 'Server error during registration.')
   }
-
 }
-
-
-// ========================================
-// LOGIN
-// ========================================
 
 const loginUser = async (req, res) => {
-
   try {
-
-    const {
-      email,
-      password,
-    } = req.body
-
-
+    const { email, password } = req.body
     if (!email || !password) {
-
-      return res.status(400).json({
-        message:
-          'Email and password are required.',
-      })
-
+      return res.status(400).json({ message: 'Email and password are required.' })
     }
 
-
-    const user =
-      await User.findOne({ email })
-
-    if (!user) {
-
-      return res.status(401).json({
-        message:
-          'Invalid email or password.',
-      })
-
+    const user = await User.findOne({ email })
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return res.status(401).json({ message: 'Invalid email or password.' })
     }
-
-
-    const isMatch =
-      await bcrypt.compare(
-        password,
-        user.password
-      )
-
-
-    if (!isMatch) {
-
-      return res.status(401).json({
-        message:
-          'Invalid email or password.',
-      })
-
-    }
-
-
-    const token =
-      generateToken(user._id)
-
 
     res.json({
-
-      message:
-        'Login successful.',
-
-      token,
-
-      user: {
-
-        id: user._id,
-
-        name: user.name,
-
-        email: user.email,
-
-      },
-
+      message: 'Login successful.',
+      token: generateToken(user._id),
+      user: publicUser(user),
     })
-
   } catch (error) {
-
-    console.error(
-      'Login error:',
-      error
-    )
-
-    res.status(500).json({
-      message:
-        'Server error during login.',
-    })
-
+    fail(res, error, 'Server error during login.')
   }
-
 }
-
-
-// ========================================
-// GET PROFILE
-// ========================================
 
 const getProfile = async (req, res) => {
-
   try {
-
-    const user =
-      await User.findById(
-        req.user.userId
-      ).select('-password')
-
-
-    if (!user) {
-
-      return res.status(404).json({
-        message:
-          'User not found.',
-      })
-
-    }
-
-
-    res.json({
-      user,
-    })
-
+    const user = await User.findById(req.user.userId).select('-password')
+    if (!user) return res.status(404).json({ message: 'User not found.' })
+    res.json({ user })
   } catch (error) {
-
-    console.error(
-      'Get profile error:',
-      error
-    )
-
-    res.status(500).json({
-      message:
-        'Unable to fetch profile.',
-    })
-
+    fail(res, error, 'Unable to fetch profile.')
   }
-
 }
-
-
-// ========================================
-// UPDATE PROFILE
-// ========================================
 
 const updateProfile = async (req, res) => {
-
   try {
+    const { name, email } = req.body
+    const user = await User.findById(req.user.userId)
+    if (!user) return res.status(404).json({ message: 'User not found.' })
 
-    const {
-      name,
-      email,
-    } = req.body
-
-
-    const user =
-      await User.findById(
-        req.user.userId
-      )
-
-
-    if (!user) {
-
-      return res.status(404).json({
-        message:
-          'User not found.',
-      })
-
-    }
-
-
-    if (name) {
-      user.name = name
-    }
-
-
+    if (name) user.name = name
     if (email) {
-
-      const existingUser =
-        await User.findOne({
-          email,
-          _id: {
-            $ne: user._id,
-          },
-        })
-
-
-      if (existingUser) {
-
-        return res.status(400).json({
-          message:
-            'Email is already in use.',
-        })
-
+      if (await User.findOne({ email, _id: { $ne: user._id } })) {
+        return res.status(400).json({ message: 'Email is already in use.' })
       }
-
-
       user.email = email
-
     }
-
 
     await user.save()
-
-
-    res.json({
-
-      message:
-        'Profile updated successfully.',
-
-      user: {
-
-        id: user._id,
-
-        name: user.name,
-
-        email: user.email,
-
-      },
-
-    })
-
+    res.json({ message: 'Profile updated successfully.', user: publicUser(user) })
   } catch (error) {
-
-    console.error(
-      'Update profile error:',
-      error
-    )
-
-    res.status(500).json({
-      message:
-        'Unable to update profile.',
-    })
-
+    fail(res, error, 'Unable to update profile.')
   }
-
 }
 
-
-module.exports = {
-
-  registerUser,
-
-  loginUser,
-
-  getProfile,
-
-  updateProfile,
-
-}
+module.exports = { registerUser, loginUser, getProfile, updateProfile }
